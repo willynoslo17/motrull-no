@@ -51,7 +51,12 @@
   const BACKGROUND_TIMEOUT_MS = 30000;
   const BACKGROUND_SOURCES = ["gelato"];
   /* Owner decision 2026-10-17: only the store's real CJ products are shown; Printify/Gelato/Printful (POD merch) are off. */
-  const SOURCE_ORDER = ["cj"];
+  /* 2026-12-08: Willy approved publishing Motrull's 16 EU-printed Printify products with the store's own design, INCLUDING the mugs. Printify is on, but only for the ids in PRINTIFY_ALLOW. */
+  const SOURCE_ORDER = ["cj", "printify"];
+  /* Explicit allow-list (08.12): EU print location only (Germany / Czech Republic). Any other Printify item (e.g. unpriced rows) stays invisible. */
+  const PRINTIFY_ALLOW = new Set(["pfy-auto-mug-std", "pfy-auto-mug-eu", "pfy-auto-tote", "pfy-auto-poster-art", "pfy-auto-poster-type", "pfy-auto-journal", "pfy-auto-sticker", "pfy-auto-mousepad", "pfy-auto-tee-black-s", "pfy-auto-tee-black-m", "pfy-auto-tee-black-l", "pfy-auto-tee-black-xl", "pfy-auto-hoodie-black-s", "pfy-auto-hoodie-black-m", "pfy-auto-hoodie-black-l", "pfy-auto-hoodie-black-xl"]);
+  const PRINTIFY_EU_ORIGINS = new Set(["Germany", "Czech Republic"]);
+  function printifyAllowed(item) { return Boolean(item) && PRINTIFY_ALLOW.has(String(item.id)) && PRINTIFY_EU_ORIGINS.has(String(item.origin || "")); }
   /** Customer-facing (Norwegian) names for supplier category values. Per-store overrides: config.catMap. */
   const CAT_NB = {
     "apparel": "Klær",
@@ -289,18 +294,19 @@
     if (!SOURCE_ORDER.includes(provider)) return []; // POD sources disabled: no request, nothing rendered
     const region = storefrontRegion({ region: regionHint || "" });
     const q = encodeURIComponent(podQuery(query || ""));
-    const apiItems = await loadApiProducts(ENDPOINTS[provider] + "?q=" + q + "&region=" + encodeURIComponent(region), BACKGROUND_SOURCES.includes(provider) ? BACKGROUND_TIMEOUT_MS : SOURCE_TIMEOUT_MS);
+    let apiItems = await loadApiProducts(ENDPOINTS[provider] + "?q=" + q + "&region=" + encodeURIComponent(region), BACKGROUND_SOURCES.includes(provider) ? BACKGROUND_TIMEOUT_MS : SOURCE_TIMEOUT_MS);
+    if (provider === "printify") apiItems = apiItems.filter(printifyAllowed); // only the approved EU-printed products
     if (apiItems.length) {
       return apiItems.map((item, index) => localizePod(item, index, category, provider, region)).filter(item => item && item.base > 0).slice(0, 50);
     }
     // Printify may still use curated selected JSON. Gelato/Printful NEVER use *-selected clones.
     if (provider === "printify") {
-      const selected = await loadJson(LOCAL_FILES.printify);
+      const selected = (await loadJson(LOCAL_FILES.printify)).filter(printifyAllowed);
       if (selected.length) {
         return selected.map((item, index) => localizePod(item, index, category, provider, region)).filter(item => item && item.base > 0).slice(0, 50);
       }
       if (region === "pe") return [];
-      const fallback = await loadJson(LOCAL_FILES.printifyFallback);
+      const fallback = (await loadJson(LOCAL_FILES.printifyFallback)).filter(printifyAllowed);
       return fallback.map((item, index) => curated(item, index, category, provider)).filter(item => item.base > 0).slice(0, 50);
     }
     // Empty local fallback only (never gelato-selected / printful-selected)
@@ -357,7 +363,7 @@
   /* Storefront rule (owner, 2026-10-02): every product that has an image is shown. */
   /* 2026-10-31 (sincert): only products with a confirmed certificate are shown. Restore with restaurar_por_sku.py. */
   const NORDIC_CERT_ONLY = true;
-  const NORDIC_CERTIFIED = new Set(["2603190400471622600", "CJYD279409501AZ", "2080211980367716353", "CJQT300198801AZ", "12436038847392804198", "12625498217304657306", "17497779195092248342", "18156769406899166452", "18185599519595958213", "19876027541174932530", "20950705573832293124", "31131812918865260297", "32157695974756034277", "33777351803449288591", "36339202865257948943", "84238117980641572744", "96008724411669092953", "96452992005585258301", "pfy-auto-hoodie-black-l", "pfy-auto-hoodie-black-m", "pfy-auto-hoodie-black-s", "pfy-auto-hoodie-black-xl", "pfy-auto-journal", "pfy-auto-mousepad", "pfy-auto-poster-art", "pfy-auto-poster-type", "pfy-auto-sticker", "pfy-auto-tee-black-l", "pfy-auto-tee-black-m", "pfy-auto-tee-black-s", "pfy-auto-tee-black-xl", "pfy-auto-tote"]);
+  const NORDIC_CERTIFIED = new Set(["2603190400471622600", "CJYD279409501AZ", "2080211980367716353", "CJQT300198801AZ", "12436038847392804198", "12625498217304657306", "17497779195092248342", "18156769406899166452", "18185599519595958213", "19876027541174932530", "20950705573832293124", "31131812918865260297", "32157695974756034277", "33777351803449288591", "36339202865257948943", "84238117980641572744", "96008724411669092953", "96452992005585258301", "pfy-auto-hoodie-black-l", "pfy-auto-hoodie-black-m", "pfy-auto-hoodie-black-s", "pfy-auto-hoodie-black-xl", "pfy-auto-journal", "pfy-auto-mousepad", "pfy-auto-poster-art", "pfy-auto-poster-type", "pfy-auto-sticker", "pfy-auto-tee-black-l", "pfy-auto-tee-black-m", "pfy-auto-tee-black-s", "pfy-auto-tee-black-xl", "pfy-auto-tote", "pfy-auto-mug-std", "pfy-auto-mug-eu"]);
   function certified(item) { return !NORDIC_CERT_ONLY || [item.externalId, item.cjPid, item.id, item.sku].some(v => v != null && NORDIC_CERTIFIED.has(String(v))); }
   function storefrontItem() {
     return item => Boolean(item && item.image && certified(item));
